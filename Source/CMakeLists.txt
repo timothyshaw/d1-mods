@@ -267,6 +267,7 @@ target_link_dependencies(libdevilutionx_control
   libdevilutionx_text_input
   PRIVATE
   libdevilutionx_clx_render
+  libdevilutionx_clx_resample
   libdevilutionx_control_mode
   libdevilutionx_format_int
   libdevilutionx_load_cel
@@ -466,6 +467,14 @@ target_link_dependencies(libdevilutionx_init PUBLIC
   libdevilutionx_options
   PRIVATE
   libdevilutionx_sdl2_to_1_2_backports
+)
+
+add_devilutionx_object_library(libdevilutionx_clx_resample
+  utils/clx_resample.cpp
+)
+target_link_dependencies(libdevilutionx_clx_resample
+  PUBLIC
+  libdevilutionx_endian_write
 )
 
 add_devilutionx_object_library(libdevilutionx_load_cel

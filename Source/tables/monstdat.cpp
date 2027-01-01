@@ -475,6 +475,30 @@ void LoadMonsterData()
 	LoadUniqueMonstDat();
 }
 
+bool DisguiseMonsters(_monster_id disguise)
+{
+	if (disguise < 0 || static_cast<size_t>(disguise) >= MonstersData.size() || !MonstersData[disguise].hasSpecial)
+		return false;
+
+	const MonsterData donor = MonstersData[disguise];
+	const std::string soundSuffix = donor.soundPath();
+	for (size_t i = 0; i < MonstersData.size(); ++i) {
+		// The golem is the player's own spell, not a monster to fight.
+		if (i == static_cast<size_t>(disguise) || i == static_cast<size_t>(MT_GOLEM))
+			continue;
+
+		MonsterData &monster = MonstersData[i];
+		monster.spriteId = donor.spriteId;
+		monster.width = donor.width;
+		monster.trnFile = donor.trnFile;
+		monster.soundSuffix = soundSuffix;
+		monster.hasSpecialSound = monster.hasSpecialSound && donor.hasSpecialSound;
+		monster.selectionRegion = donor.selectionRegion;
+		monster.isDisguised = true;
+	}
+	return true;
+}
+
 size_t GetNumMonsterSprites()
 {
 	return MonsterSpritePaths.size();
