@@ -5,11 +5,14 @@
 #include <string_view>
 #include <tuple>
 
+#include <magic_enum/magic_enum.hpp>
 #include <sol/sol.hpp>
 
 #include "cursor.h"
 #include "data/file.hpp"
+#include "engine/assets.hpp"
 #include "engine/lighting_defs.hpp"
+#include "engine/load_cl2.hpp"
 #include "engine/point.hpp"
 #include "game_mode.hpp"
 #include "levels/dun_tile_data.hpp"
@@ -18,6 +21,8 @@
 #include "player.h"
 #include "tables/monstdat.h"
 #include "utils/language.h"
+#include "utils/log.hpp"
+#include "utils/str_cat.hpp"
 #include "utils/str_split.hpp"
 
 namespace devilution {
@@ -34,6 +39,21 @@ void AddUniqueMonsterDataFromTsv(const std::string_view path)
 {
 	DataFile dataFile = DataFile::loadOrDie(path);
 	LoadUniqueMonstDatFromFile(dataFile, path);
+}
+
+void DisguiseAllMonsters(const std::string_view monsterId)
+{
+	const std::optional<_monster_id> id = magic_enum::enum_cast<_monster_id>(monsterId);
+	// Diablo is not in the shareware data, so check before pointing every monster at those sprites.
+	if (id.has_value() && static_cast<size_t>(*id) < MonstersData.size()) {
+		const std::string sprite = StrCat("monsters\\", MonstersData[*id].spritePath(), "n", DEVILUTIONX_CL2_EXT);
+		if (!FindAsset(sprite).ok()) {
+			LogError("Cannot disguise monsters as \"{}\": {} is not in the game data", monsterId, sprite);
+			return;
+		}
+	}
+	if (!id.has_value() || !DisguiseMonsters(*id))
+		LogError("Cannot disguise monsters as \"{}\": it must be a monster with a special animation", monsterId);
 }
 
 _difficulty CurrentDifficulty()
@@ -284,6 +304,9 @@ sol::table LuaMonstersModule(sol::state_view &lua)
 	sol::table table = lua.create_table();
 	LuaSetDocFn(table, "addMonsterDataFromTsv", "(path: string)", AddMonsterDataFromTsv);
 	LuaSetDocFn(table, "addUniqueMonsterDataFromTsv", "(path: string)", AddUniqueMonsterDataFromTsv);
+	LuaSetDocFn(table, "disguiseAll", "(monsterId: string)",
+	    "Make every monster look and sound like the given one, e.g. \"MT_DIABLO\". Call from events.MonsterDataLoaded",
+	    DisguiseAllMonsters);
 	LuaSetDocFn(table, "getNameByTypeId", "(typeId: integer) -> string|nil",
 	    "Display name of a monster type, or nil if the type ID is out of range",
 	    [](int typeId) -> sol::optional<std::string> {

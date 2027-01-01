@@ -73,6 +73,7 @@ endif()
 
 set(standalone_tests
   cl2_to_clx_test
+  clx_resample_test
   codec_test
   crawl_test
   data_file_test
@@ -176,6 +177,7 @@ target_link_dependencies(cl2_to_clx_test
   libdevilutionx_log
   libdevilutionx_surface
 )
+target_link_dependencies(clx_resample_test PRIVATE libdevilutionx_clx_resample app_fatal_for_testing)
 target_link_dependencies(codec_test PRIVATE libdevilutionx_codec app_fatal_for_testing)
 if(NOT UNPACKED_MPQS)
   target_link_dependencies(pcx_to_clx_test

@@ -143,6 +143,12 @@ struct MonsterData {
 	/** Using monster_treasure */
 	uint16_t treasure = 0;
 	uint16_t exp = 0;
+	/**
+	 * @brief The sprites belong to another monster (see DisguiseMonsters).
+	 *
+	 * That set has all 6 animations, and their frame counts are adjusted to `frames` when loaded.
+	 */
+	bool isDisguised = false;
 
 	[[nodiscard]] const char *spritePath() const;
 
@@ -354,6 +360,16 @@ extern std::vector<UniqueMonsterData> UniqueMonstersData;
 void LoadMonstDatFromFile(DataFile &dataFile, std::string_view filename, bool grow);
 void LoadUniqueMonstDatFromFile(DataFile &dataFile, std::string_view filename);
 void LoadMonsterData();
+
+/**
+ * @brief Makes every monster look and sound like `disguise`, apart from the golem.
+ *
+ * Stats, AI and animation timing are unchanged. Must be called after the monster data is loaded.
+ *
+ * @param disguise A monster that has a special animation, e.g. MT_DIABLO.
+ * @return False if `disguise` cannot be used.
+ */
+bool DisguiseMonsters(_monster_id disguise);
 
 /**
  * @brief Returns the number of the monster sprite files.

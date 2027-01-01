@@ -90,6 +90,7 @@
 #include "utils/algorithm/container.hpp"
 #include "utils/attributes.h"
 #include "utils/cl2_to_clx.hpp"
+#include "utils/clx_resample.hpp"
 #include "utils/endian_swap.hpp"
 #include "utils/enum_traits.h"
 #include "utils/file_name_generator.hpp"
@@ -167,6 +168,45 @@ size_t GetNumAnimsWithGraphics(const MonsterData &monsterData)
 			++result;
 	}
 	return result;
+}
+
+/** @brief Number of sprite files that are loaded for a monster. */
+size_t GetNumSpriteFiles(const MonsterData &monsterData)
+{
+	return monsterData.isDisguised ? MonsterSpritesData::MaxAnims : GetNumAnimsWithGraphics(monsterData);
+}
+
+/**
+ * @brief Gives the borrowed sprites of a disguised monster the frame counts of its own animations,
+ * so that it moves and attacks as fast as it normally does.
+ */
+void ResampleMonsterSprites(CMonster &monst)
+{
+	const size_t numAnims = GetNumAnims(monst.data());
+	std::vector<uint8_t> data;
+	std::array<size_t, MonsterSpritesData::MaxAnims> offsets {};
+	std::array<uint16_t, MonsterSpritesData::MaxAnims> numLists {};
+	for (size_t i = 0; i < numAnims; i++) {
+		const AnimStruct &anim = monst.anims[i];
+		if (!anim.sprites.has_value())
+			continue;
+		const bool isSheet = anim.sprites->isSheet();
+		numLists[i] = isSheet ? anim.sprites->sheet().numLists() : 0;
+		offsets[i] = data.size();
+		const auto graphic = static_cast<MonsterGraphic>(i);
+		const bool loops = graphic == MonsterGraphic::Stand || graphic == MonsterGraphic::Walk;
+		AppendResampledClx(isSheet ? anim.sprites->sheet().data() : anim.sprites->list().data(), numLists[i],
+		    static_cast<size_t>(anim.frames), loops ? ClxResampleMode::Loop : ClxResampleMode::Once, data);
+	}
+
+	auto animData = std::unique_ptr<std::byte[]> { new std::byte[data.size()] };
+	memcpy(animData.get(), data.data(), data.size());
+	for (size_t i = 0; i < numAnims; i++) {
+		AnimStruct &anim = monst.anims[i];
+		if (anim.sprites.has_value())
+			anim.sprites = ClxSpriteListOrSheet { reinterpret_cast<uint8_t *>(&animData[offsets[i]]), numLists[i] };
+	}
+	monst.animData = std::move(animData);
 }
 
 void InitMonsterTRN(CMonster &monst)
@@ -3207,21 +3247,24 @@ bool UpdateModeStance(Monster &monster)
 
 MonsterSpritesData LoadMonsterSpritesData(const MonsterData &monsterData)
 {
-	const size_t numAnims = GetNumAnims(monsterData);
+	// A disguised monster loads the whole set, because types with and without
+	// a special animation then share the same sprites.
+	const size_t numAnims = monsterData.isDisguised ? MonsterSpritesData::MaxAnims : GetNumAnims(monsterData);
+	const auto hasFile = [&monsterData](size_t index) { return monsterData.isDisguised || monsterData.hasAnim(index); };
 
 	MonsterSpritesData result;
 	result.data = MultiFileLoader<MonsterSpritesData::MaxAnims> {}(
 	    numAnims,
 	    FileNameWithCharAffixGenerator({ "monsters\\", monsterData.spritePath() }, DEVILUTIONX_CL2_EXT, Animletter),
 	    result.offsets.data(),
-	    [&monsterData](size_t index) { return monsterData.hasAnim(index); });
+	    hasFile);
 
 #ifndef UNPACKED_MPQS
 	// Convert CL2 to CLX:
 	std::vector<std::vector<uint8_t>> clxData;
 	size_t accumulatedSize = 0;
 	for (size_t i = 0, j = 0; i < numAnims; ++i) {
-		if (!monsterData.hasAnim(i))
+		if (!hasFile(i))
 			continue;
 		const uint32_t begin = result.offsets[j];
 		const uint32_t end = result.offsets[j + 1];
@@ -3551,6 +3594,8 @@ std::expected<void, std::string> InitMonsterGFX(CMonster &monsterType, MonsterSp
 	for (size_t i = 0, j = 0; i < numAnims; ++i) {
 		if (!monsterData.hasAnim(i)) {
 			monsterType.anims[i].sprites = std::nullopt;
+			if (monsterData.isDisguised)
+				++j; // The file was loaded anyway.
 			continue;
 		}
 		const uint32_t begin = spritesData.offsets[j];
@@ -3560,6 +3605,9 @@ std::expected<void, std::string> InitMonsterGFX(CMonster &monsterType, MonsterSp
 		monsterType.anims[i].sprites = ClxSpriteListOrSheet { animSpritesData, numLists };
 		++j;
 	}
+
+	if (monsterData.isDisguised)
+		ResampleMonsterSprites(monsterType);
 
 	if (!monsterData.trnFile.empty()) {
 		InitMonsterTRN(monsterType);
@@ -3629,7 +3677,7 @@ std::expected<void, std::string> InitAllMonsterGFX()
 		if (firstMonster.animData != nullptr)
 			continue;
 		MonsterSpritesData spritesData = LoadMonsterSpritesData(firstMonster.data());
-		const size_t spritesDataSize = spritesData.offsets[GetNumAnimsWithGraphics(firstMonster.data())];
+		const size_t spritesDataSize = spritesData.offsets[GetNumSpriteFiles(firstMonster.data())];
 		for (size_t i = 1; i < monsterTypes.size(); ++i) {
 			MonsterSpritesData spritesDataCopy { std::unique_ptr<std::byte[]> { new std::byte[spritesDataSize] }, spritesData.offsets };
 			memcpy(spritesDataCopy.data.get(), spritesData.data.get(), spritesDataSize);
